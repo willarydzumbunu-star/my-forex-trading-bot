@@ -1,10 +1,11 @@
-import urllib.request, csv, io
+import urllib.request, json
 
 def get_closes(symbol):
-    url = f"https://stooq.com/q/d/l/?s={symbol}&i=d"
-    data = urllib.request.urlopen(url).read().decode()
-    rows = list(csv.DictReader(io.StringIO(data)))
-    return [float(r["Close"]) for r in rows if r["Close"] != "N/D"]
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=6mo&interval=1d"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    data = json.loads(urllib.request.urlopen(req).read())
+    closes = data["chart"]["result"][0]["indicators"]["quote"][0]["close"]
+    return [c for c in closes if c is not None]
 
 def ai_score(closes):
     price = closes[-1]
@@ -16,21 +17,26 @@ def ai_score(closes):
     score, reasons = 0, []
     if ma20 > ma50: score += 30; reasons.append("Trend UP +30")
     else: score -= 30; reasons.append("Trend DOWN -30")
-    if closes[-1] > closes[-2]: score += 20; reasons.append("Green candle +20")
-    else: score -= 20; reasons.append("Red candle -20")
-    if 45 < rsi < 65: score += 20; reasons.append(f"RSI healthy {rsi:.0f} +20")
-    elif 35 < rsi < 55: score -= 20; reasons.append(f"RSI weak {rsi:.0f} -20")
-    if abs(price-ma20)/price < 0.002: score += 15; reasons.append("At MA +15")
+    if closes[-1] > closes[-2]: score += 20; reasons.append("Green +20")
+    else: score -= 20; reasons.append("Red -20")
+    if 45 < rsi < 65: score += 20; reasons.append(f"RSI {rsi:.0f} +20")
+    elif 35 < rsi < 55: score -= 20; reasons.append(f"RSI {rsi:.0f} -20")
     if price > ma20: score += 15; reasons.append("Above MA +15")
     else: score -= 15; reasons.append("Below MA -15")
     return price, rsi, score, reasons
 
-for name, symbol in [("EURUSD","eurusd"),("GBPUSD","gbpusd"),("GOLD","xauusd")]:
+markets = [
+    ("EURUSD","EURUSD=X"), ("GBPUSD","GBPUSD=X"),
+    ("GOLD","GC=F"), ("SILVER","SI=F"),
+    ("BTCUSD","BTC-USD"), ("ETHUSD","ETH-USD"),
+    ("SOLUSD","SOL-USD"), ("XRPUSD","XRP-USD"),
+    ("US30","^DJI"), ("NAS100","^IXIC"),
+    ("SP500","^GSPC"), ("OIL","CL=F")
+]
+
+print("=== TRADING AI PRO v3 - ALL MARKETS ===")
+best = None
+for name, symbol in markets:
     try:
         price, rsi, score, reasons = ai_score(get_closes(symbol))
-        decision = "BUY" if score >= 60 else "SELL" if score <= -60 else "WAIT"
-        print(f"\n{name} {price:.5f} | RSI {rsi:.1f} | AI SCORE {score}/100")
-        print(" | ".join(reasons))
-        print(f"AI DECISION: {decision}")
-    except Exception as e:
-        print(name, "error", e)
+        decision = "BUY" if score >= 60
